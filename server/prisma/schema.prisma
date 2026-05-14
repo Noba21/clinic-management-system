@@ -1,0 +1,568 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// WAMP / older InnoDB: utf8mb4 index byte limit — explicit @db lengths on IDs & indexed strings.
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AppointmentMode {
+  IN_PERSON
+  TELEHEALTH
+}
+
+enum QueueStatus {
+  WAITING
+  CALLED
+  IN_SERVICE
+  DONE
+  SKIPPED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  INSURANCE
+  OTHER
+}
+
+enum LabOrderStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+enum MessageThreadType {
+  PATIENT_STAFF
+}
+
+model Organization {
+  id           String   @id @default(cuid()) @db.VarChar(36)
+  name         String   @db.VarChar(255)
+  timezone     String   @default("UTC") @db.VarChar(64)
+  brandingJson Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model User {
+  id                     String    @id @default(cuid()) @db.VarChar(36)
+  email                  String    @unique @db.VarChar(191)
+  passwordHash           String    @db.VarChar(255)
+  firstName              String    @db.VarChar(80)
+  lastName               String    @db.VarChar(80)
+  phone                  String?   @db.VarChar(32)
+  status                 UserStatus @default(ACTIVE)
+  emailVerified          Boolean   @default(false)
+  twoFactorEnabled       Boolean   @default(false)
+  twoFactorSecret        String?   @db.VarChar(64)
+  patientId              String?   @unique @db.VarChar(36)
+  patient                Patient?  @relation(fields: [patientId], references: [id])
+  roles                  UserRole[]
+  sessions               Session[]
+  activityLogs           ActivityLog[] @relation("ActorLogs")
+  passwordResetTokens    PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  consultationsAsDoctor  Consultation[] @relation("DoctorConsultations")
+  appointmentsAsDoctor   Appointment[]  @relation("DoctorAppointments")
+  schedules              Schedule[]
+  sentMessages           Message[] @relation("MessageSender")
+  notifications          Notification[]
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([email])
+}
+
+model Role {
+  id          String           @id @default(cuid()) @db.VarChar(36)
+  name        String           @unique @db.VarChar(64)
+  description String?          @db.VarChar(255)
+  users       UserRole[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model Permission {
+  id          String           @id @default(cuid()) @db.VarChar(36)
+  key         String           @unique @db.VarChar(64)
+  description String?          @db.VarChar(255)
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+}
+
+model RolePermission {
+  roleId       String @db.VarChar(36)
+  permissionId String @db.VarChar(36)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  userId String @db.VarChar(36)
+  roleId String @db.VarChar(36)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model Session {
+  id           String   @id @default(cuid()) @db.VarChar(36)
+  userId       String   @db.VarChar(36)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique @db.Char(64)
+  userAgent    String?  @db.VarChar(512)
+  ip           String?  @db.VarChar(45)
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  userId    String   @db.VarChar(36)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @db.Char(64)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  userId    String   @db.VarChar(36)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @db.Char(64)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid()) @db.VarChar(36)
+  actorId    String?  @db.VarChar(36)
+  actor      User?    @relation("ActorLogs", fields: [actorId], references: [id], onDelete: SetNull)
+  action     String   @db.VarChar(128)
+  entityType String?  @db.VarChar(80)
+  entityId   String?  @db.VarChar(36)
+  metadata   Json?
+  ip         String?  @db.VarChar(45)
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model Patient {
+  id               String              @id @default(cuid()) @db.VarChar(36)
+  mrn              String              @unique @db.VarChar(40)
+  firstName        String              @db.VarChar(80)
+  lastName         String              @db.VarChar(80)
+  dateOfBirth      DateTime
+  gender           String?             @db.VarChar(32)
+  phone            String?             @db.VarChar(32)
+  email            String?             @db.VarChar(191)
+  address          String?             @db.VarChar(255)
+  user             User?
+  history          PatientHistory[]
+  allergies        Allergy[]
+  vitals           Vital[]
+  emergencyContacts EmergencyContact[]
+  documents        PatientDocument[]
+  appointments     Appointment[]
+  queueEntries     QueueEntry[]
+  consultations    Consultation[]
+  invoices         Invoice[]
+  diagnoses        Diagnosis[]
+  labOrders        LabOrder[]
+  prescriptions    Prescription[]
+  messages         Message[] @relation("PatientMessages")
+  messageThreads   MessageThread[]
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([lastName, firstName])
+  @@index([mrn])
+}
+
+model PatientHistory {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  patientId String   @db.VarChar(36)
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  summary   String   @db.Text
+  recordedAt DateTime @default(now())
+}
+
+model Allergy {
+  id         String  @id @default(cuid()) @db.VarChar(36)
+  patientId  String  @db.VarChar(36)
+  patient    Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  substance  String
+  reaction   String?
+  severity   String?
+  recordedAt DateTime @default(now())
+}
+
+model Vital {
+  id         String   @id @default(cuid()) @db.VarChar(36)
+  patientId  String   @db.VarChar(36)
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  type       String
+  value      String
+  unit       String?
+  takenAt    DateTime @default(now())
+  recordedBy String?
+}
+
+model EmergencyContact {
+  id           String  @id @default(cuid()) @db.VarChar(36)
+  patientId    String  @db.VarChar(36)
+  patient      Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  name         String
+  relationship String?
+  phone        String
+}
+
+model PatientDocument {
+  id          String   @id @default(cuid()) @db.VarChar(36)
+  patientId   String   @db.VarChar(36)
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  title       String   @db.VarChar(255)
+  storageKey  String   @db.VarChar(512)
+  mimeType    String?
+  sizeBytes   Int?
+  uploadedAt  DateTime @default(now())
+}
+
+model Schedule {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  doctorId  String   @db.VarChar(36)
+  doctor    User     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  startAt   DateTime
+  endAt     DateTime
+  recurrenceJson Json?
+  createdAt DateTime @default(now())
+
+  @@index([doctorId])
+  @@index([startAt, endAt])
+}
+
+model Appointment {
+  id          String            @id @default(cuid()) @db.VarChar(36)
+  patientId   String            @db.VarChar(36)
+  patient     Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId    String?           @db.VarChar(36)
+  doctor      User?             @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: SetNull)
+  startAt     DateTime
+  endAt       DateTime
+  status      AppointmentStatus @default(SCHEDULED)
+  mode        AppointmentMode   @default(IN_PERSON)
+  reason      String?           @db.Text
+  notes       String?           @db.Text
+  telehealthUrl String?           @db.VarChar(512)
+  queueEntries QueueEntry[]
+  consultation Consultation?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([startAt])
+  @@index([patientId])
+  @@index([doctorId])
+  @@index([status])
+}
+
+model QueueEntry {
+  id            String      @id @default(cuid()) @db.VarChar(36)
+  appointmentId String?   @db.VarChar(36)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  patientId     String    @db.VarChar(36)
+  patient       Patient     @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  position      Int
+  status        QueueStatus @default(WAITING)
+  station       String?
+  calledAt      DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status, position])
+  @@index([patientId])
+}
+
+model Consultation {
+  id            String   @id @default(cuid()) @db.VarChar(36)
+  appointmentId String?  @unique @db.VarChar(36)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  patientId     String   @db.VarChar(36)
+  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId      String   @db.VarChar(36)
+  doctor        User     @relation("DoctorConsultations", fields: [doctorId], references: [id], onDelete: Cascade)
+  subjective    String?  @db.Text
+  objective     String?  @db.Text
+  assessment    String?  @db.Text
+  plan          String?  @db.Text
+  draftJson     Json?
+  autosavedAt   DateTime?
+  finalizedAt   DateTime?
+  diagnoses     Diagnosis[]
+  labOrders     LabOrder[]
+  prescriptions Prescription[]
+  attachments   ConsultationAttachment[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model ConsultationAttachment {
+  id             String       @id @default(cuid()) @db.VarChar(36)
+  consultationId String    @db.VarChar(36)
+  consultation   Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  title          String       @db.VarChar(255)
+  storageKey     String       @db.VarChar(512)
+  mimeType       String?
+  createdAt      DateTime     @default(now())
+}
+
+model Diagnosis {
+  id             String       @id @default(cuid()) @db.VarChar(36)
+  patientId      String       @db.VarChar(36)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  consultationId String?     @db.VarChar(36)
+  consultation   Consultation? @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  icdCode        String
+  description    String
+  recordedAt     DateTime     @default(now())
+}
+
+model LabOrder {
+  id             String         @id @default(cuid()) @db.VarChar(36)
+  patientId      String         @db.VarChar(36)
+  patient        Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  consultationId String?       @db.VarChar(36)
+  consultation   Consultation?  @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  testCode       String
+  testName       String
+  status         LabOrderStatus @default(PENDING)
+  instructions   String?        @db.Text
+  results        LabResult[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([patientId])
+  @@index([status])
+}
+
+model LabResult {
+  id         String   @id @default(cuid()) @db.VarChar(36)
+  labOrderId String   @db.VarChar(36)
+  labOrder   LabOrder @relation(fields: [labOrderId], references: [id], onDelete: Cascade)
+  findings   String   @db.Text
+  pdfKey     String?
+  releasedAt DateTime?
+  createdAt  DateTime @default(now())
+}
+
+model Prescription {
+  id             String       @id @default(cuid()) @db.VarChar(36)
+  patientId      String       @db.VarChar(36)
+  patient        Patient      @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  consultationId String?    @db.VarChar(36)
+  consultation   Consultation? @relation(fields: [consultationId], references: [id], onDelete: SetNull)
+  medicineName   String
+  dosage         String
+  frequency      String
+  duration       String?
+  notes          String?      @db.Text
+  prescribedAt   DateTime     @default(now())
+}
+
+model Invoice {
+  id          String        @id @default(cuid()) @db.VarChar(36)
+  patientId   String        @db.VarChar(36)
+  patient     Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  number      String        @unique @db.VarChar(48)
+  status      InvoiceStatus @default(DRAFT)
+  totalCents  Int           @default(0)
+  dueAt       DateTime?
+  lineItems   InvoiceLineItem[]
+  payments    Payment[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([patientId])
+  @@index([status])
+}
+
+model InvoiceLineItem {
+  id          String  @id @default(cuid()) @db.VarChar(36)
+  invoiceId   String  @db.VarChar(36)
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int     @default(1)
+  unitCents   Int
+  totalCents  Int
+}
+
+model Payment {
+  id         String        @id @default(cuid()) @db.VarChar(36)
+  invoiceId  String        @db.VarChar(36)
+  invoice    Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amountCents Int
+  method     PaymentMethod
+  reference  String?
+  paidAt     DateTime      @default(now())
+}
+
+model Expense {
+  id          String   @id @default(cuid()) @db.VarChar(36)
+  description String
+  amountCents Int
+  category    String?
+  incurredAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model Medicine {
+  id          String   @id @default(cuid()) @db.VarChar(36)
+  sku         String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(191)
+  form        String?
+  strength    String?
+  unitPriceCents Int   @default(0)
+  stockQty    Int      @default(0)
+  reorderLevel Int     @default(10)
+  barcode     String?
+  movements   InventoryMovement[]
+  sales       PharmacySale[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+}
+
+model InventoryMovement {
+  id         String   @id @default(cuid()) @db.VarChar(36)
+  medicineId String   @db.VarChar(36)
+  medicine   Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  deltaQty   Int
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  @@index([medicineId])
+}
+
+model PharmacySale {
+  id         String   @id @default(cuid()) @db.VarChar(36)
+  medicineId String   @db.VarChar(36)
+  medicine   Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  quantity   Int
+  totalCents Int
+  soldAt     DateTime @default(now())
+}
+
+model Notification {
+  id        String              @id @default(cuid()) @db.VarChar(36)
+  userId    String?             @db.VarChar(36)
+  user      User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel   NotificationChannel @default(IN_APP)
+  title     String   @db.VarChar(200)
+  body      String              @db.Text
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime            @default(now())
+
+  @@index([userId, readAt])
+}
+
+model SmsLog {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  toPhone   String
+  body      String   @db.Text
+  status    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+
+model EmailLog {
+  id        String   @id @default(cuid()) @db.VarChar(36)
+  toEmail   String
+  subject   String
+  body      String   @db.Text
+  status    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+}
+
+model MessageThread {
+  id        String            @id @default(cuid()) @db.VarChar(36)
+  type      MessageThreadType @default(PATIENT_STAFF)
+  patientId String            @db.VarChar(36)
+  patient   Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  subject   String?
+  messages  Message[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([patientId])
+}
+
+model Message {
+  id        String        @id @default(cuid()) @db.VarChar(36)
+  threadId  String        @db.VarChar(36)
+  thread    MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId  String        @db.VarChar(36)
+  sender    User          @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  patientId String        @db.VarChar(36)
+  patient   Patient       @relation("PatientMessages", fields: [patientId], references: [id], onDelete: Cascade)
+  body      String        @db.Text
+  readAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([threadId])
+  @@index([patientId])
+}

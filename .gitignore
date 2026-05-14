@@ -1,0 +1,13 @@
+node_modules
+client/dist
+server/dist
+build
+.env
+.env.local
+server/uploads/*
+!server/uploads/.gitkeep
+*.log
+.DS_Store
+coverage
+.prisma
+server/prisma/migrations/**/migration_lock.toml

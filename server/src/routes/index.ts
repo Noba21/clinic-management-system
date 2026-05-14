@@ -1,0 +1,36 @@
+import { Router } from "express";
+import { authRouter } from "./auth.routes.js";
+import { patientsRouter } from "./patients.routes.js";
+import { appointmentsRouter } from "./appointments.routes.js";
+import { queuesRouter } from "./queues.routes.js";
+import { consultationsRouter } from "./consultations.routes.js";
+import { labsRouter } from "./labs.routes.js";
+import { billingRouter } from "./billing.routes.js";
+import { pharmacyRouter } from "./pharmacy.routes.js";
+import { usersRouter } from "./users.routes.js";
+import { analyticsRouter } from "./analytics.routes.js";
+import { messagesRouter } from "./messages.routes.js";
+import { portalRouter } from "./portal.routes.js";
+import { orgRouter } from "./org.routes.js";
+import { aiRouter } from "./ai.routes.js";
+import { remindersRouter } from "./reminders.routes.js";
+import { uploadRouter } from "./upload.routes.js";
+
+export const apiRouter = Router();
+
+apiRouter.use("/auth", authRouter);
+apiRouter.use("/patients", patientsRouter);
+apiRouter.use("/appointments", appointmentsRouter);
+apiRouter.use("/queues", queuesRouter);
+apiRouter.use("/consultations", consultationsRouter);
+apiRouter.use("/labs", labsRouter);
+apiRouter.use("/billing", billingRouter);
+apiRouter.use("/pharmacy", pharmacyRouter);
+apiRouter.use("/users", usersRouter);
+apiRouter.use("/analytics", analyticsRouter);
+apiRouter.use("/messages", messagesRouter);
+apiRouter.use("/portal", portalRouter);
+apiRouter.use("/organization", orgRouter);
+apiRouter.use("/ai", aiRouter);
+apiRouter.use("/admin", remindersRouter);
+apiRouter.use("/uploads", uploadRouter);
